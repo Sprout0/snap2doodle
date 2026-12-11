@@ -1,0 +1,9 @@
+[project]
+name = "snap2doodle"
+version = "0.1.0"
+description = "사진을 다이어리용 낙서 이모지로 바꾸는 생성형AI 과제 (CVAE vs CGAN)"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

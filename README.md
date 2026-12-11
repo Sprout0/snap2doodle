@@ -1,0 +1,104 @@
+# snap2doodle
+
+사진 한 장을 넣으면 **그게 무엇인지만 알아볼 수 있는 단순한 낙서 이모지**를 그려 주는 다이어리 꾸미기 도구입니다.
+세종대학교 2026-2학기 생성형AI 프로그래밍 과제로 만듭니다.
+
+```
+사진 ──► CLIP 제로샷 분류 ──► 범주 이름 (예: cat) ──► 조건부 생성 모델 ──► 28×28 낙서 ──► 투명 PNG
+          (사전학습, 학습 안 함)    Quick, Draw! 345개 중 하나      CVAE 또는 CGAN (직접 학습)
+```
+
+## 과제의 비교 실험
+
+생성 단계에서 같은 데이터, 같은 디코더/생성자 구조로 두 모델을 처음부터 학습해 비교합니다.
+
+| | 조건 A: CVAE | 조건 B: CGAN |
+|---|---|---|
+| 구조 | 인코더 q(z\|x,y) + 디코더 p(x\|z,y), 잠재 차원 32 | 생성자 G(z,y) + 판별자 D(x,y), 잡음 차원 100 |
+| 손실 | 픽셀 BCE 재구성 + KL | 적대 손실(BCE) |
+| 옵티마이저 | Adam, lr 1e-3 | Adam, lr 2e-4, β1 0.5 |
+| 배치·에폭·시드 | 256 · 20 · 42 | 256 · 20 · 42 |
+
+**평가**: 진짜 Quick, Draw! 데이터로 따로 학습한 CNN 분류기가 생성된 낙서를 의도한 범주로 맞히는 비율(조건 충족률)을 핵심 지표로 삼고,
+분류기 특징 기반 FID, 범주 내 다양성, 학습 비용을 함께 봅니다.
+
+## 데이터
+
+[Quick, Draw! 데이터셋](https://github.com/googlecreativelab/quickdraw-dataset) (Google Creative Lab, CC BY 4.0)의 28×28 흑백 비트맵을 씁니다.
+
+- 345개 범주에서 범주당 3,300장을 받아 **학습 3,000 / 평가 300**으로 나눕니다 (학습 103.5만 장, 평가 10.35만 장).
+- 범주별 `.npy`는 수십~수백 MB지만, HTTP 범위 요청으로 헤더와 앞쪽 3,300행(약 2.6MB)만 받아서 전체 다운로드가 약 0.9GB입니다.
+- 결과는 `quickdraw_28.npz` 하나(압축 후 약 300MB)로 Google Drive에 저장하고, 이후 단계는 이 파일만 불러옵니다.
+- 값은 uint8(획 255, 배경 0)로 저장하고, 학습할 때 `load_dataset()`이 [0, 1] 실수(획 1, 배경 0)로 바꿔 줍니다.
+
+## 폴더 구조
+
+```
+snap2doodle/
+├── snap2doodle/          # 노트북과 스크립트가 함께 쓰는 파이썬 패키지
+│   ├── config.py         # 경로·데이터 분량·두 모델의 하이퍼파라미터 (공통 설정)
+│   ├── data.py           # Quick, Draw! 범위 다운로드, 학습/평가 분할, 불러오기
+│   └── utils.py          # 시드 고정, 장치 선택, 낙서 그리드 그리기
+├── notebooks/
+│   └── 01_data_preparation.ipynb   # 1단계: 데이터 준비 (Colab)
+├── scripts/
+│   └── prepare_data.py   # 1단계를 명령줄로 실행
+├── tests/
+│   └── test_data.py
+├── requirements.txt
+└── README.md
+```
+
+다음 단계에서 `models/`(CVAE, CGAN, 평가용 분류기), 학습·평가 노트북, CLIP 데모가 추가됩니다.
+
+## 실행 방법
+
+### Colab (권장)
+
+1. Colab에서 `notebooks/01_data_preparation.ipynb`를 엽니다.
+   GitHub 탭에서 `Sprout0/snap2doodle`을 검색하거나, 아래 주소를 씁니다.
+   `https://colab.research.google.com/github/Sprout0/snap2doodle/blob/main/notebooks/01_data_preparation.ipynb`
+2. 위에서부터 차례로 실행합니다. Drive 연결을 허락하면 `내 드라이브/snap2doodle/` 아래에 데이터와 그림이 저장됩니다.
+
+Colab에는 필요한 라이브러리가 이미 설치되어 있어 따로 `pip install`할 필요가 없습니다.
+
+### 로컬
+
+```bash
+pip install -r requirements.txt
+python scripts/prepare_data.py                        # 345개 범주 전체
+python scripts/prepare_data.py --categories cat dog   # 몇 개 범주만 빠르게 시험
+```
+
+저장 위치는 기본적으로 저장소 아래 `data/`이고, 환경 변수 `SNAP2DOODLE_ROOT` 또는 `--root`로 바꿀 수 있습니다.
+
+### 테스트
+
+```bash
+pytest -q                                   # 오프라인 테스트
+SNAP2DOODLE_NETWORK_TESTS=1 pytest -q       # 실제 다운로드까지 확인
+```
+
+## 저장 위치 (Colab 기준)
+
+| 경로 | 내용 |
+|---|---|
+| `내 드라이브/snap2doodle/data/quickdraw_28.npz` | 1단계 데이터 |
+| `내 드라이브/snap2doodle/checkpoints/` | 매 에폭 체크포인트 (세션이 끊기면 여기서 재개) |
+| `내 드라이브/snap2doodle/outputs/` | 샘플 그리드, 학습 곡선, 평가 결과 그림 |
+| `/content/snap2doodle_cache/` | 범주별 다운로드 캐시 (세션 로컬, Drive 용량을 쓰지 않음) |
+
+## 진행 단계
+
+- [x] 1. 데이터 준비
+- [ ] 2. 조건 A: CVAE 학습
+- [ ] 3. 조건 B: CGAN 학습 + 평가용 분류기
+- [ ] 4. CLIP 데모 연결 (사진 → 범주 → 낙서 → 투명 PNG)
+- [ ] 5. 평가
+- [ ] 6. 보고서
+- [ ] 7. 재현 확인과 제출
+
+## 출처
+
+- Quick, Draw! 데이터셋: Google Creative Lab, CC BY 4.0
+- CLIP: `openai/clip-vit-base-patch32` (Hugging Face `transformers`)

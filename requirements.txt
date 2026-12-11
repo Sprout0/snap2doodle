@@ -1,0 +1,12 @@
+# Colab에는 torch, torchvision, numpy, matplotlib, Pillow, tqdm, transformers가 이미 설치되어 있습니다.
+# 로컬에서 실행할 때만 아래를 설치하세요: pip install -r requirements.txt
+numpy>=1.24
+torch>=2.1
+torchvision>=0.16
+matplotlib>=3.7
+Pillow>=10.0
+tqdm>=4.66
+# 4단계(CLIP 데모)에서 사용
+transformers>=4.40
+# 테스트
+pytest>=7.4
