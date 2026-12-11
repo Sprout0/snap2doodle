@@ -1,0 +1,21 @@
+# 파이썬 캐시
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# 노트북 체크포인트
+.ipynb_checkpoints/
+
+# 데이터·학습 산출물 (Drive에 저장하고 저장소에는 올리지 않음)
+data/
+checkpoints/
+outputs/
+*.npz
+*.npy
+*.pt
+
+# 환경
+.venv/
+.env
+.DS_Store
