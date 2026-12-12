@@ -102,6 +102,9 @@ class CVAEConfig:
     batch_size: int = 256
     lr: float = 1e-3
     epochs: int = 20
+    # KL 항의 가중치(β). 계획서대로 1.0이 기본입니다. 학습이 진행돼도 '라벨 효과'가 0 근처에
+    # 머물면(디코더가 라벨을 무시) 2~4로 올려 z에 담기는 정보를 줄이고 라벨을 쓰게 만듭니다.
+    kl_weight: float = 1.0
 
 
 @dataclass
