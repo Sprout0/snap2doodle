@@ -81,3 +81,16 @@ def test_classifier_accuracy_counts_topk():
     x = torch.zeros(4, 1, 28, 28)
     acc = classifier_accuracy(Fixed(), x, torch.tensor([0, 1, 4, 100]))
     assert acc["top1"] == 0.25 and acc["top5"] == 0.75
+
+
+def test_resume_with_changed_settings_is_refused(tmp_path):
+    cfg = _cfg(tmp_path)
+    x, y = _fake_data()
+    train_cgan(cfg, x, y, _cats(cfg), epochs=1, max_steps_per_epoch=2, resume=False, log=lambda m: None)
+    cfg.cgan.real_label, cfg.cgan.lr_d = 0.9, 1e-4
+    with pytest.raises(ValueError, match="RUN_NAME"):
+        train_cgan(cfg, x, y, _cats(cfg), epochs=2, max_steps_per_epoch=2, log=lambda m: None)
+    # 새 이름이면 처음부터 학습합니다.
+    _, _, hist = train_cgan(cfg, x, y, _cats(cfg), epochs=1, max_steps_per_epoch=2,
+                            name="cgan_v2", log=lambda m: None)
+    assert [h["epoch"] for h in hist] == [1]

@@ -76,6 +76,25 @@ def save_checkpoint(path: Path, **state) -> None:
     tmp.replace(path)  # 저장 도중 끊겨도 이전 체크포인트가 깨지지 않게 합니다.
 
 
+def check_resume_config(state: dict, cfg: Config, section: str, name: str) -> None:
+    """이어서 학습할 때 하이퍼파라미터가 체크포인트와 같은지 확인합니다.
+
+    설정을 바꾸고 같은 이름으로 실행하면 이전 학습에 이어 붙어서, 바뀐 설정이 일부만 적용되거나
+    (예: 옵티마이저 lr은 체크포인트 값으로 돌아감) 두 설정의 기록이 섞입니다. 에폭 수는 늘려도 됩니다.
+    """
+    saved = (state.get("config") or {}).get(section)
+    if saved is None:
+        return
+    now = cfg.to_dict()[section]
+    diff = {k: (saved.get(k), v) for k, v in now.items() if k != "epochs" and saved.get(k) != v}
+    if diff:
+        detail = ", ".join(f"{k}: 저장된 값 {a} → 지금 {b}" for k, (a, b) in diff.items())
+        raise ValueError(
+            f"'{name}' 체크포인트와 설정이 다릅니다 ({detail}). "
+            f"설정을 바꿨다면 RUN_NAME(name)을 새 이름으로 바꿔 처음부터 학습하세요."
+        )
+
+
 def save_history(path: Path, history: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(history, ensure_ascii=False, indent=1))
@@ -154,6 +173,7 @@ def train_cvae(
 
     if resume and ckpt_path.exists():
         state = torch.load(ckpt_path, map_location=device)
+        check_resume_config(state, cfg, "cvae", name)
         model.load_state_dict(state["model"])
         opt.load_state_dict(state["optimizer"])
         history = state["history"]
@@ -276,6 +296,7 @@ def train_cgan(
 
     if resume and ckpt_path.exists():
         state = torch.load(ckpt_path, map_location=device)
+        check_resume_config(state, cfg, "cgan", name)
         gen.load_state_dict(state["generator"])
         disc.load_state_dict(state["discriminator"])
         opt_g.load_state_dict(state["opt_g"])
@@ -422,6 +443,7 @@ def train_classifier(
 
     if resume and ckpt_path.exists():
         state = torch.load(ckpt_path, map_location=device)
+        check_resume_config(state, cfg, "classifier", name)
         model.load_state_dict(state["model"])
         opt.load_state_dict(state["optimizer"])
         sched.load_state_dict(state["scheduler"])
