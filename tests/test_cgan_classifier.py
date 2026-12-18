@@ -60,6 +60,8 @@ def test_train_cgan_saves_and_resumes(tmp_path):
     _, _, hist = train_cgan(cfg, x, y, _cats(cfg), epochs=2, max_steps_per_epoch=3, log=logs.append)
     assert [h["epoch"] for h in hist] == [1, 2]
     assert isinstance(load_generator(cfg, "cpu"), Generator)
+    assert (tmp_path / "checkpoints" / "cgan_G_epoch01.pt").exists()
+    assert isinstance(load_generator(cfg, "cpu", epoch=1), Generator)
 
 
 def test_train_classifier_and_accuracy(tmp_path):

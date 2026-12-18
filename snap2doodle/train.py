@@ -368,6 +368,10 @@ def train_cgan(
         fig = plot_grid(imgs, row_labels=cfg.eval.grid_classes, ncols=cfg.eval.grid_per_class,
                         title=f"CGAN epoch {epoch}", save_path=out_dir / f"epoch_{epoch:02d}.png")
         plt.close(fig)
+        # 생성자만 에폭별로 따로 남깁니다(약 4MB). GAN은 뒤 에폭이 더 나쁠 수 있어서(모드 붕괴)
+        # 나중에 가장 좋은 에폭을 골라 평가할 수 있게 합니다.
+        save_checkpoint(cfg.paths.checkpoint_dir / f"{name}_G_epoch{epoch:02d}.pt",
+                        generator=gen.state_dict(), epoch=epoch)
         save_checkpoint(ckpt_path, generator=gen.state_dict(), discriminator=disc.state_dict(),
                         opt_g=opt_g.state_dict(), opt_d=opt_d.state_dict(),
                         epoch=epoch, history=history, config=cfg.to_dict())
@@ -381,9 +385,15 @@ def train_cgan(
     return gen, disc, history
 
 
-def load_generator(cfg: Config, device: str, name: str = "cgan", path: Path | None = None) -> Generator:
-    """저장된 CGAN 생성자(checkpoints/<name>_last.pt)를 평가 모드로 불러옵니다."""
-    path = path or cfg.paths.checkpoint_dir / f"{name}_last.pt"
+def load_generator(cfg: Config, device: str, name: str = "cgan", epoch: int | None = None,
+                   path: Path | None = None) -> Generator:
+    """저장된 CGAN 생성자를 평가 모드로 불러옵니다.
+
+    epoch를 주면 그 에폭의 생성자(checkpoints/<name>_G_epochXX.pt), 아니면 마지막(<name>_last.pt).
+    """
+    if path is None:
+        path = (cfg.paths.checkpoint_dir / f"{name}_G_epoch{epoch:02d}.pt" if epoch
+                else cfg.paths.checkpoint_dir / f"{name}_last.pt")
     state = torch.load(path, map_location=device)
     gen, _ = build_cgan(cfg, device)
     gen.load_state_dict(state["generator"])
