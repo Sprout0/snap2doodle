@@ -256,7 +256,7 @@ def load_cvae(cfg: Config, device: str, name: str = "cvae", path: Path | None = 
 
 def build_cgan(cfg: Config, device: str) -> tuple[Generator, Discriminator]:
     g = Generator(cfg.cgan.noise_dim, cfg.num_classes, cfg.cgan.label_embed_dim).to(device)
-    d = Discriminator(cfg.num_classes).to(device)
+    d = Discriminator(cfg.num_classes, spectral_norm=cfg.cgan.spectral_norm).to(device)
     return g, d
 
 
@@ -380,9 +380,27 @@ def train_cgan(
             f"D(진짜) {record['d_real']:.2f} D(가짜) {record['d_fake']:.2f} | "
             f"라벨 효과 {record['label_effect']:.2f} 다양성 {record['noise_diversity']:.3f} | "
             f"{record['epoch_seconds']:.0f}초 | GPU {record['peak_gpu_mb']:.0f}MB")
+        # 첫 두 에폭은 아직 그림이 덜 잡혀 값이 낮을 수 있어서 3에폭부터 봅니다.
+        if c.stop_diversity and epoch >= 3 and record["noise_diversity"] < c.stop_diversity:
+            log(f"다양성 {record['noise_diversity']:.3f}이 기준 {c.stop_diversity}보다 낮아 모드 붕괴로 보고 "
+                f"학습을 멈춥니다. 에폭별 생성자 파일에서 가장 좋은 에폭을 골라 쓰세요.")
+            break
 
     gen.eval()
     return gen, disc, history
+
+
+def suggest_best_epoch(history: list[dict], min_diversity: float = 0.17) -> int:
+    """에폭별 기록에서 평가에 쓸 생성자 에폭을 고릅니다.
+
+    다양성이 min_diversity 이상(진짜 낙서 약 0.21의 80%)인 에폭 중 가장 늦은 에폭을 고릅니다.
+    늦을수록 그림이 더 다듬어져 있고, 다양성 조건으로 모드 붕괴한 에폭은 뺍니다.
+    조건을 만족하는 에폭이 없으면 다양성이 가장 큰 에폭을 고릅니다.
+    """
+    ok = [h["epoch"] for h in history if h["noise_diversity"] >= min_diversity]
+    if ok:
+        return max(ok)
+    return max(history, key=lambda h: h["noise_diversity"])["epoch"]
 
 
 def load_generator(cfg: Config, device: str, name: str = "cgan", epoch: int | None = None,

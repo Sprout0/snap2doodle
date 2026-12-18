@@ -89,10 +89,37 @@ def test_resume_with_changed_settings_is_refused(tmp_path):
     cfg = _cfg(tmp_path)
     x, y = _fake_data()
     train_cgan(cfg, x, y, _cats(cfg), epochs=1, max_steps_per_epoch=2, resume=False, log=lambda m: None)
-    cfg.cgan.real_label, cfg.cgan.lr_d = 0.9, 1e-4
+    cfg.cgan.real_label, cfg.cgan.lr_d = 1.0, 2e-4
     with pytest.raises(ValueError, match="RUN_NAME"):
         train_cgan(cfg, x, y, _cats(cfg), epochs=2, max_steps_per_epoch=2, log=lambda m: None)
     # 새 이름이면 처음부터 학습합니다.
     _, _, hist = train_cgan(cfg, x, y, _cats(cfg), epochs=1, max_steps_per_epoch=2,
                             name="cgan_v2", log=lambda m: None)
     assert [h["epoch"] for h in hist] == [1]
+
+
+def test_spectral_norm_discriminator_has_no_batchnorm():
+    d = Discriminator(spectral_norm=True)
+    assert not any(isinstance(m, torch.nn.BatchNorm2d) for m in d.modules())
+    assert Discriminator(spectral_norm=False).net[3].__class__ is torch.nn.BatchNorm2d
+    assert d(torch.rand(2, 1, 28, 28), torch.tensor([0, 1])).shape == (2,)
+
+
+def test_suggest_best_epoch():
+    from snap2doodle.train import suggest_best_epoch
+    hist = [{"epoch": e, "noise_diversity": d} for e, d in
+            [(1, 0.206), (2, 0.19), (3, 0.194), (4, 0.188), (5, 0.172), (6, 0.150)]]
+    assert suggest_best_epoch(hist) == 5
+    assert suggest_best_epoch(hist, min_diversity=0.18) == 4
+    assert suggest_best_epoch([{"epoch": 1, "noise_diversity": 0.1},
+                               {"epoch": 2, "noise_diversity": 0.12}]) == 2
+
+
+def test_training_stops_on_low_diversity(tmp_path):
+    cfg = _cfg(tmp_path)
+    cfg.cgan.stop_diversity = 10.0  # 반드시 멈추도록
+    x, y = _fake_data()
+    logs = []
+    _, _, hist = train_cgan(cfg, x, y, _cats(cfg), epochs=5, max_steps_per_epoch=2,
+                            resume=False, log=logs.append)
+    assert len(hist) == 3 and any("모드 붕괴" in m for m in logs)

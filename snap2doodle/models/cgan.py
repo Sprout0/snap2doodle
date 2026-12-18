@@ -35,22 +35,29 @@ class Generator(nn.Module):
 
 
 class Discriminator(nn.Module):
-    """범주 라벨을 28×28 한 장짜리 채널로 임베딩해 낙서 옆에 붙여 판별합니다."""
+    """범주 라벨을 28×28 한 장짜리 채널로 임베딩해 낙서 옆에 붙여 판별합니다.
 
-    def __init__(self, num_classes: int = 345):
+    spectral_norm=True이면 모든 합성곱·전결합 층에 스펙트럴 정규화를 걸고 배치 정규화는 뺍니다
+    (Miyato et al., 2018, SN-GAN). 판별자가 너무 빨리 이겨 버리는 것을 막는 대안입니다.
+    기본(False)은 배치 정규화 판별자입니다.
+    """
+
+    def __init__(self, num_classes: int = 345, spectral_norm: bool = False):
         super().__init__()
         self.label_map = nn.Embedding(num_classes, 28 * 28)
+        sn = nn.utils.parametrizations.spectral_norm if spectral_norm else (lambda m: m)
+        norm = (lambda c: nn.Identity()) if spectral_norm else nn.BatchNorm2d
         self.net = nn.Sequential(
-            nn.Conv2d(2, 64, kernel_size=4, stride=2, padding=1),    # 28 → 14
+            sn(nn.Conv2d(2, 64, kernel_size=4, stride=2, padding=1)),    # 28 → 14
             nn.LeakyReLU(0.2, inplace=True),
-            nn.Conv2d(64, 128, kernel_size=4, stride=2, padding=1),  # 14 → 7
-            nn.BatchNorm2d(128),
+            sn(nn.Conv2d(64, 128, kernel_size=4, stride=2, padding=1)),  # 14 → 7
+            norm(128),
             nn.LeakyReLU(0.2, inplace=True),
-            nn.Conv2d(128, 256, kernel_size=3, stride=2, padding=1), # 7 → 4
-            nn.BatchNorm2d(256),
+            sn(nn.Conv2d(128, 256, kernel_size=3, stride=2, padding=1)), # 7 → 4
+            norm(256),
             nn.LeakyReLU(0.2, inplace=True),
             nn.Flatten(),
-            nn.Linear(256 * 4 * 4, 1),
+            sn(nn.Linear(256 * 4 * 4, 1)),
         )
 
     def forward(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
