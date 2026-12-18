@@ -116,3 +116,125 @@ def checkerboard_preview(png: Image.Image, cell: int = 8) -> Image.Image:
     board = np.where(((yy // cell) + (xx // cell)) % 2 == 0, 255, 225).astype(np.uint8)
     bg = Image.fromarray(np.stack([board] * 3, -1), mode="RGB").convert("RGBA")
     return Image.alpha_composite(bg, png)
+
+
+# ---------------------------------------------------------------------------
+# CLIP 정확도 평가용 사진: 위키미디어 공용(Wikimedia Commons)의 자유 라이선스 사진
+# ---------------------------------------------------------------------------
+
+# Quick, Draw! 범주 → 사진을 가져올 Commons 분류(앞에서부터 시도). 품질 검증된 사진 분류를 먼저 씁니다.
+COMMONS_CATEGORIES = {
+    "cat": ["Quality images of cats", "Cats"],
+    "dog": ["Quality images of dogs", "Dogs"],
+    "apple": ["Red apples", "Apples"],
+    "coffee cup": ["Cups of coffee", "Coffee cups"],
+    "umbrella": ["Open umbrellas", "Umbrellas"],
+    "flower": ["Quality images of flowers", "Flowers"],
+    "car": ["Quality images of automobiles", "Automobiles"],
+    "house": ["Quality images of houses", "Houses"],
+    "pizza": ["Pizza Margherita", "Pizza"],
+    "bicycle": ["Quality images of bicycles", "Bicycles"],
+}
+
+# 재사용·재배포가 자유로운 라이선스만 받습니다 (출처 표기는 sources.csv에 남깁니다).
+FREE_LICENSES = ("cc0", "cc by", "cc-by", "public domain", "pd")
+
+_COMMONS_API = "https://commons.wikimedia.org/w/api.php"
+_USER_AGENT = "snap2doodle-course-project/0.1 (educational script)"
+
+
+def _http_get(url: str, retries: int = 5, wait: float = 10.0) -> bytes:
+    """요청이 너무 많다는 응답(429)이면 점점 길게 기다렸다가 다시 시도합니다."""
+    import time
+    import urllib.error
+    import urllib.request
+
+    for i in range(retries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or i == retries - 1:
+                raise
+            time.sleep(wait * (i + 1))
+    raise RuntimeError("unreachable")
+
+
+def commons_candidates(commons_category: str, limit: int = 50, width: int = 640) -> list[dict]:
+    """Commons 분류 하나에 들어 있는 자유 라이선스 JPEG 사진 목록 (제목, 축소판 주소, 라이선스, 원본 페이지)."""
+    import json
+    import urllib.parse
+
+    params = {
+        "action": "query", "format": "json", "generator": "categorymembers",
+        "gcmtitle": "Category:" + commons_category, "gcmtype": "file", "gcmlimit": limit,
+        "prop": "imageinfo", "iiprop": "url|extmetadata|mime", "iiurlwidth": width,
+    }
+    data = json.loads(_http_get(_COMMONS_API + "?" + urllib.parse.urlencode(params)))
+    pages = sorted(data.get("query", {}).get("pages", {}).values(), key=lambda p: p.get("title", ""))
+    out = []
+    for p in pages:
+        info = (p.get("imageinfo") or [{}])[0]
+        meta = info.get("extmetadata", {})
+        lic = meta.get("LicenseShortName", {}).get("value", "")
+        if info.get("mime") != "image/jpeg" or not lic.lower().startswith(FREE_LICENSES):
+            continue
+        out.append({"title": p["title"], "url": info.get("thumburl") or info["url"], "license": lic,
+                    "page": info.get("descriptionurl", ""),
+                    "artist": meta.get("Artist", {}).get("value", "")})
+    return out
+
+
+def fetch_commons_photos(root, per_class: int = 5, mapping: dict | None = None, pause: float = 1.0,
+                         log=print) -> int:
+    """root/<범주>/ 폴더마다 사진이 per_class장이 되도록 Commons에서 받아 채웁니다.
+
+    이미 그만큼 있는 폴더는 건너뛰므로 여러 번 실행해도 됩니다. 받은 사진의 출처와 라이선스는
+    root/sources.csv에 한 줄씩 남깁니다 (보고서 출처 표기용). 새로 받은 장수를 돌려줍니다.
+    """
+    import csv
+    import html
+    import re
+    import time
+    from pathlib import Path
+
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    mapping = mapping or COMMONS_CATEGORIES
+    src_file = root / "sources.csv"
+    new_file = not src_file.exists()
+    added = 0
+    with open(src_file, "a", newline="", encoding="utf-8-sig") as fh:
+        w = csv.writer(fh)
+        if new_file:
+            w.writerow(["file", "category", "title", "license", "artist", "page"])
+        for cat, commons_cats in mapping.items():
+            d = root / cat
+            d.mkdir(exist_ok=True)
+            have = [f for f in d.iterdir() if f.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")]
+            n = len(have)
+            for cc in commons_cats:
+                if n >= per_class:
+                    break
+                try:
+                    cands = commons_candidates(cc)
+                except Exception as e:  # 분류 이름이 없거나 네트워크 문제
+                    log(f"  {cat}: '{cc}' 목록을 못 받음 ({e})")
+                    continue
+                for c in cands:
+                    if n >= per_class:
+                        break
+                    fname = f"{cat.replace(' ', '_')}_commons_{n + 1}.jpg"
+                    try:
+                        (d / fname).write_bytes(_http_get(c["url"]))
+                    except Exception as e:
+                        log(f"  {cat}: {c['title']} 받기 실패 ({e})")
+                        continue
+                    artist = re.sub(r"<[^>]+>", "", html.unescape(c["artist"])).strip()
+                    w.writerow([f"{cat}/{fname}", cat, c["title"], c["license"], artist, c["page"]])
+                    n += 1
+                    added += 1
+                    time.sleep(pause)
+            log(f"{cat}: {n}장")
+    return added

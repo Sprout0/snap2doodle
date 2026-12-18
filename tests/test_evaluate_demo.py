@@ -121,3 +121,32 @@ def test_clip_categorizer_with_fake_model(monkeypatch):
     top = clip.predict(green, top_k=2)
     assert top[0][0] == "dog" and top[0][1] > 0.9
     assert clip.predict(green, candidates=["cat", "sun"])[0][0] in ("cat", "sun")
+
+
+def test_fetch_commons_photos_fills_folders_and_skips_full_ones(tmp_path, monkeypatch):
+    """네트워크 없이: 목록·다운로드를 가짜로 바꿔 폴더 채우기, 출처 기록, 다시 실행 시 건너뛰기를 확인."""
+    import io
+
+    from snap2doodle import demo
+
+    def fake_candidates(cc, **kw):
+        return [{"title": f"File:{cc} {i}.jpg", "url": f"https://x/{cc}/{i}.jpg", "license": "CC BY-SA 4.0",
+                 "page": f"https://commons/{i}", "artist": "<a href='u'>Someone</a>"} for i in range(3)]
+
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4), (200, 0, 0)).save(buf, format="JPEG")
+    monkeypatch.setattr(demo, "commons_candidates", fake_candidates)
+    monkeypatch.setattr(demo, "_http_get", lambda url, **kw: buf.getvalue())
+
+    mapping = {"cat": ["A", "B"], "coffee cup": ["C"]}
+    added = demo.fetch_commons_photos(tmp_path, per_class=4, mapping=mapping, pause=0, log=lambda *_: None)
+    assert added == 4 + 3  # cat은 두 분류에서 4장, coffee cup은 분류 하나뿐이라 3장
+    assert len(list((tmp_path / "cat").iterdir())) == 4
+    assert (tmp_path / "coffee cup" / "coffee_cup_commons_1.jpg").exists()
+    lines = (tmp_path / "sources.csv").read_text(encoding="utf-8-sig").splitlines()
+    assert lines[0].startswith("file,category") and len(lines) == 1 + 7
+    assert "Someone" in lines[1] and "<a" not in lines[1]
+
+    # 다시 실행하면 이미 꽉 찬 폴더는 건너뜁니다.
+    again = demo.fetch_commons_photos(tmp_path, per_class=4, mapping={"cat": ["A"]}, pause=0, log=lambda *_: None)
+    assert again == 0
