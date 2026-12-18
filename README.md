@@ -40,22 +40,27 @@ snap2doodle/
 │   ├── data.py           # Quick, Draw! 범위 다운로드, 학습/평가 분할, 불러오기
 │   ├── models/
 │   │   ├── decoder.py    # CVAE 디코더와 CGAN 생성자가 함께 쓰는 낙서 디코더 (전치 합성곱 3층)
-│   │   └── cvae.py       # 조건 A: CVAE 인코더, 재매개변수화, 손실
+│   │   ├── cvae.py       # 조건 A: CVAE 인코더, 재매개변수화, 손실
+│   │   ├── cgan.py       # 조건 B: CGAN 생성자(공유 디코더 사용)와 판별자
+│   │   └── classifier.py # 평가용 CNN 분류기 (조건 충족률, 분류기 특징 FID)
 │   ├── train.py          # 학습 루프, 체크포인트·재개, 에폭별 샘플 그리드, 손실 곡선
 │   └── utils.py          # 시드 고정, 장치 선택, 낙서 그리드 그리기
 ├── notebooks/
 │   ├── 01_data_preparation.ipynb   # 1단계: 데이터 준비 (Colab)
-│   └── 02_train_cvae.ipynb         # 2단계: CVAE 학습 (Colab, T4 GPU)
+│   ├── 02_train_cvae.ipynb         # 2단계: CVAE 학습 (Colab, T4 GPU)
+│   ├── 03_train_cgan.ipynb         # 3단계-1: CGAN 학습, 진짜·CVAE·CGAN 비교 그림
+│   └── 04_train_classifier.ipynb   # 3단계-2: 평가용 분류기 학습, 생성 낙서 정확도 미리 보기
 ├── scripts/
 │   └── prepare_data.py   # 1단계를 명령줄로 실행
 ├── tests/
 │   ├── test_data.py
-│   └── test_cvae.py
+│   ├── test_cvae.py
+│   └── test_cgan_classifier.py
 ├── requirements.txt
 └── README.md
 ```
 
-다음 단계에서 CGAN, 평가용 분류기, 평가 노트북, CLIP 데모가 추가됩니다.
+다음 단계에서 CLIP 데모와 평가 노트북이 추가됩니다.
 
 ## 실행 방법
 
@@ -65,7 +70,7 @@ snap2doodle/
    GitHub 탭에서 `Sprout0/snap2doodle`을 검색하거나, 아래 주소를 씁니다.
    `https://colab.research.google.com/github/Sprout0/snap2doodle/blob/main/notebooks/01_data_preparation.ipynb`
 2. 위에서부터 차례로 실행합니다. Drive 연결을 허락하면 `내 드라이브/snap2doodle/` 아래에 데이터와 그림이 저장됩니다.
-3. 2단계는 `notebooks/02_train_cvae.ipynb`를 같은 방법으로 열고, **런타임 유형을 T4 GPU**로 바꾼 뒤 실행합니다.
+3. 2단계부터는 `notebooks/02_train_cvae.ipynb`, `03_train_cgan.ipynb`, `04_train_classifier.ipynb`를 같은 방법으로 열고, **런타임 유형을 T4 GPU**로 바꾼 뒤 실행합니다.
    세션이 끊기면 처음부터 다시 실행하면 마지막 체크포인트에서 이어서 학습합니다.
 
 Colab에는 필요한 라이브러리가 이미 설치되어 있어 따로 `pip install`할 필요가 없습니다.
@@ -99,8 +104,8 @@ SNAP2DOODLE_NETWORK_TESTS=1 pytest -q       # 실제 다운로드까지 확인
 ## 진행 단계
 
 - [x] 1. 데이터 준비
-- [ ] 2. 조건 A: CVAE 학습 (코드 준비됨, Colab에서 학습)
-- [ ] 3. 조건 B: CGAN 학습 + 평가용 분류기
+- [x] 2. 조건 A: CVAE 학습 (20에폭, 평가 손실 175.8, 라벨 효과 0.70)
+- [ ] 3. 조건 B: CGAN 학습 + 평가용 분류기 (코드 준비됨, Colab에서 학습)
 - [ ] 4. CLIP 데모 연결 (사진 → 범주 → 낙서 → 투명 PNG)
 - [ ] 5. 평가
 - [ ] 6. 보고서

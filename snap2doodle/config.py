@@ -118,8 +118,17 @@ class CGANConfig:
     lr_d: float = 2e-4
     beta1: float = 0.5
     epochs: int = 20
-    # 학습이 불안정할 때 켜는 레이블 스무딩 (진짜 = 0.9)
+    # 학습이 불안정할 때 켜는 레이블 스무딩 (진짜 = 0.9). 계획서의 대안: 판별자 lr 절반, 스무딩 0.9
     real_label: float = 1.0
+
+
+@dataclass
+class ClassifierConfig:
+    """평가용 CNN 분류기 (진짜 데이터로만 학습)."""
+
+    batch_size: int = 512
+    lr: float = 1e-3
+    epochs: int = 6
 
 
 @dataclass
@@ -144,6 +153,7 @@ class Config:
     data: DataConfig = field(default_factory=DataConfig)
     cvae: CVAEConfig = field(default_factory=CVAEConfig)
     cgan: CGANConfig = field(default_factory=CGANConfig)
+    classifier: ClassifierConfig = field(default_factory=ClassifierConfig)
     eval: EvalConfig = field(default_factory=EvalConfig)
 
     def to_dict(self) -> dict:
