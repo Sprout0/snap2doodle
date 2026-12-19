@@ -8,5 +8,7 @@ Pillow>=10.0
 tqdm>=4.66
 # 4단계(CLIP 데모)에서 사용
 transformers>=4.40
+# 5단계 결과 표
+pandas>=2.0
 # 테스트
 pytest>=7.4

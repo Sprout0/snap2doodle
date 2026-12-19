@@ -115,11 +115,26 @@ class CGANConfig:
     label_embed_dim: int = 32
     batch_size: int = 256
     lr_g: float = 2e-4
-    lr_d: float = 2e-4
+    # 판별자 lr 절반 (계획서의 대안). 처음 2e-4로 학습했을 때 판별자가 너무 빨리 이겨 모드 붕괴가 일어났습니다.
+    lr_d: float = 1e-4
     beta1: float = 0.5
     epochs: int = 20
-    # 학습이 불안정할 때 켜는 레이블 스무딩 (진짜 = 0.9)
-    real_label: float = 1.0
+    # 레이블 스무딩: 진짜 낙서의 목표값. 계획서의 대안대로 0.9를 씁니다.
+    real_label: float = 0.9
+    # 판별자 스펙트럴 정규화 (배치 정규화 대신). 시험해 볼 수 있는 대안으로 남겨 둡니다.
+    # CPU 시험에서는 판별자 균형은 좋아졌지만 생성자가 훨씬 느리게 배워서, 마감을 고려해 기본은 끕니다.
+    spectral_norm: bool = False
+    # 범주 내 다양성이 이 값 아래로 떨어지면 모드 붕괴로 보고 학습을 멈춥니다. 진짜 낙서는 약 0.21.
+    stop_diversity: float = 0.15
+
+
+@dataclass
+class ClassifierConfig:
+    """평가용 CNN 분류기 (진짜 데이터로만 학습)."""
+
+    batch_size: int = 512
+    lr: float = 1e-3
+    epochs: int = 6
 
 
 @dataclass
@@ -144,6 +159,7 @@ class Config:
     data: DataConfig = field(default_factory=DataConfig)
     cvae: CVAEConfig = field(default_factory=CVAEConfig)
     cgan: CGANConfig = field(default_factory=CGANConfig)
+    classifier: ClassifierConfig = field(default_factory=ClassifierConfig)
     eval: EvalConfig = field(default_factory=EvalConfig)
 
     def to_dict(self) -> dict:
